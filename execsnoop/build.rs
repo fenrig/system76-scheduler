@@ -53,15 +53,7 @@ fn build_bpf() -> io::Result<()> {
         return Err(io::Error::other("cargo returned a non-zero status"));
     }
 
-    let deps = ebpf_target_dir
-        .join("bpfel-unknown-none")
-        .join("release")
-        .join("deps");
-    let built = fs::read_dir(&deps)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| is_ebpf_object(path))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "missing eBPF object"))?;
+    let built = find_ebpf_object(&ebpf_target_dir)?;
 
     fs::copy(&built, &bitcode)?;
 
@@ -91,6 +83,21 @@ fn is_ebpf_object(path: &Path) -> bool {
                     .extension()
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("o"))
         })
+}
+
+fn find_ebpf_object(dir: &Path) -> io::Result<PathBuf> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if is_ebpf_object(&path) {
+            return Ok(path);
+        }
+        if path.is_dir() {
+            if let Ok(path) = find_ebpf_object(&path) {
+                return Ok(path);
+            }
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::NotFound, "missing eBPF object"))
 }
 
 fn patch_helper_calls(input: &Path, output: &Path) -> io::Result<()> {
